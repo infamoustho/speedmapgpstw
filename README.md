@@ -7,6 +7,8 @@ Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực ti
 - **Trang Cài đặt (Settings > GPSSpeedHUD)**:
   - Bật / tắt hiển thị tốc độ (áp dụng ngay không cần Respring).
   - Chọn đơn vị `km/h` hoặc `mph`.
+  - Bật / tắt **báo tốc độ theo màu** (`< 30 km/h`: Xanh lá, `30 – 60 km/h`: Vàng, `> 60 km/h`: Đỏ).
+  - Thanh trượt tùy chỉnh **kích thước HUD** (`0.75x – 1.80x`).
   - Bật / tắt tự động ngắt GPS khi khóa màn hình.
   - Cấu hình **Chạm góc tai thỏ** (Góc trái / Góc phải / Cả hai / Tắt).
   - Nút đặt lại vị trí HUD mặc định và nút Respring.

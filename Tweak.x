@@ -146,6 +146,8 @@ static NSString *TodayDateString(void) {
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) BOOL useMPH;
 @property (nonatomic, assign) BOOL showDailyDistance;
+@property (nonatomic, assign) BOOL colorBySpeed;
+@property (nonatomic, assign) double hudScale;
 @property (nonatomic, assign) BOOL autoPauseOnLock;
 @property (nonatomic, assign) BOOL notchTapEnabled;
 @property (nonatomic, assign) NSInteger notchCorner; // 0: Left, 1: Right, 2: Both
@@ -329,20 +331,25 @@ static NSString *TodayDateString(void) {
 }
 
 - (void)updatePillLayout {
-    CGRect frame = self.pillView.frame;
+    self.pillView.transform = CGAffineTransformIdentity;
+
+    CGPoint oldOrigin = self.pillView.frame.origin;
     if (self.showDailyDistance) {
-        frame.size = CGSizeMake(104.0, 44.0);
+        self.pillView.bounds = CGRectMake(0.0, 0.0, 104.0, 44.0);
         self.pillView.layer.cornerRadius = 18.0;
         self.speedLabel.frame = CGRectMake(6.0, 4.0, 92.0, 20.0);
         self.distanceLabel.frame = CGRectMake(6.0, 23.0, 92.0, 15.0);
         self.distanceLabel.hidden = NO;
     } else {
-        frame.size = CGSizeMake(96.0, 32.0);
+        self.pillView.bounds = CGRectMake(0.0, 0.0, 96.0, 32.0);
         self.pillView.layer.cornerRadius = 16.0;
         self.speedLabel.frame = CGRectMake(4.0, 0.0, 88.0, 32.0);
         self.distanceLabel.hidden = YES;
     }
-    self.pillView.frame = frame;
+
+    self.pillView.center = CGPointMake(oldOrigin.x + CGRectGetWidth(self.pillView.bounds) / 2.0,
+                                       oldOrigin.y + CGRectGetHeight(self.pillView.bounds) / 2.0);
+    self.pillView.transform = CGAffineTransformMakeScale(self.hudScale, self.hudScale);
 }
 
 - (void)loadPreferencesAndApply {
@@ -351,10 +358,15 @@ static NSString *TodayDateString(void) {
     self.isEnabled = PrefBool(CFSTR("enabled"), YES);
     self.useMPH = PrefBool(CFSTR("useMPH"), NO);
     self.showDailyDistance = PrefBool(CFSTR("showDailyDistance"), YES);
+    self.colorBySpeed = PrefBool(CFSTR("colorBySpeed"), YES);
+    BOOL scaleExists = NO;
+    double scale = PrefDouble(CFSTR("hudScale"), 1.0, &scaleExists);
+    self.hudScale = MAX(0.75, MIN(1.80, scale));
     self.autoPauseOnLock = PrefBool(CFSTR("autoPauseOnLock"), YES);
     self.notchTapEnabled = PrefBool(CFSTR("notchTapEnabled"), YES);
     self.notchCorner = PrefInt(CFSTR("notchCorner"), 0);
 
+    self.pillView.transform = CGAffineTransformIdentity;
     BOOL hasX = NO, hasY = NO;
     double posX = PrefDouble(CFSTR("posX"), 16.0, &hasX);
     double posY = PrefDouble(CFSTR("posY"), 56.0, &hasY);
@@ -365,6 +377,11 @@ static NSString *TodayDateString(void) {
 
     [self updatePillLayout];
     [self syncDailyDistanceForToday];
+
+    if (!self.colorBySpeed) {
+        self.speedLabel.textColor = [UIColor whiteColor];
+        self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
+    }
 
     self.leftNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 0 || self.notchCorner == 2));
     self.rightNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 1 || self.notchCorner == 2));
@@ -391,10 +408,10 @@ static NSString *TodayDateString(void) {
         if (self.isEnabled) {
             self.pillView.hidden = NO;
             self.pillView.alpha = 0.0;
-            self.pillView.transform = CGAffineTransformMakeScale(0.88, 0.88);
+            self.pillView.transform = CGAffineTransformMakeScale(self.hudScale * 0.88, self.hudScale * 0.88);
             [UIView animateWithDuration:0.22 animations:^{
                 self.pillView.alpha = self.isPaused ? 0.6 : 1.0;
-                self.pillView.transform = CGAffineTransformIdentity;
+                self.pillView.transform = CGAffineTransformMakeScale(self.hudScale, self.hudScale);
             }];
         } else {
             [UIView animateWithDuration:0.18 animations:^{
@@ -425,6 +442,8 @@ static NSString *TodayDateString(void) {
     if (!self.isPaused) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
     }
+    self.speedLabel.textColor = [UIColor whiteColor];
+    self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
     [self.locationManager startUpdatingLocation];
 }
 
@@ -518,16 +537,36 @@ static NSString *TodayDateString(void) {
         [self persistDailyDistanceIfNeeded:YES];
     }
 
-    // Update speed
+    // Update speed & color
     double speedMPS = location.speed;
     if (speedMPS < 0) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
-    } else if (self.useMPH) {
-        double mph = speedMPS * 2.23693629;
-        self.speedLabel.text = [NSString stringWithFormat:@"%.0f mph", mph];
+        self.speedLabel.textColor = [UIColor whiteColor];
+        self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
     } else {
         double kmh = speedMPS * 3.6;
-        self.speedLabel.text = [NSString stringWithFormat:@"%.0f km/h", kmh];
+        if (self.useMPH) {
+            double mph = speedMPS * 2.23693629;
+            self.speedLabel.text = [NSString stringWithFormat:@"%.0f mph", mph];
+        } else {
+            self.speedLabel.text = [NSString stringWithFormat:@"%.0f km/h", kmh];
+        }
+
+        if (self.colorBySpeed) {
+            UIColor *speedColor = nil;
+            if (kmh < 30.0) {
+                speedColor = [UIColor colorWithRed:0.25 green:0.90 blue:0.45 alpha:1.0];
+            } else if (kmh <= 60.0) {
+                speedColor = [UIColor colorWithRed:1.00 green:0.84 blue:0.15 alpha:1.0];
+            } else {
+                speedColor = [UIColor colorWithRed:1.00 green:0.28 blue:0.28 alpha:1.0];
+            }
+            self.speedLabel.textColor = speedColor;
+            self.pillView.layer.borderColor = [[speedColor colorWithAlphaComponent:0.50] CGColor];
+        } else {
+            self.speedLabel.textColor = [UIColor whiteColor];
+            self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
+        }
     }
 
     // Accumulate daily distance with anti-jitter filtering
