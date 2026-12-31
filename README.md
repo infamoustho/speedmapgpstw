@@ -18,7 +18,7 @@ Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực ti
 
 ## Lưu ý trước khi dùng
 - Cần cài sẵn **PreferenceLoader** (thường có sẵn trên repo mặc định của Sileo/Dopamine) để hiện mục cài đặt trong Settings.
-- Đảm bảo **Dịch vụ định vị (Location Services)** đang bật và ứng dụng **Bản đồ (Apple Maps)** được cấp quyền truy cập vị trí.
+- Đảm bảo **Dịch vụ định vị (Location Services)** đang bật trong *Cài đặt > Quyền riêng tư & Bảo mật > Dịch vụ định vị* (tweak tự cấp quyền Always cho `SpringBoard`, không cần mở Apple Maps hay Google Maps).
 
 ## Cách build ra file `.deb`
 

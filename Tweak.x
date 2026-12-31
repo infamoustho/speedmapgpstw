@@ -6,7 +6,7 @@ static CFStringRef const kPrefsDomain = CFSTR("com.user.gpsspeedhud");
 static NSString *const kReloadPrefsNotification = @"com.user.gpsspeedhud/ReloadPrefs";
 
 @interface CLLocationManager (Private)
-- (instancetype)initWithEffectiveBundleIdentifier:(NSString *)bundleIdentifier;
++ (void)setAuthorizationStatusByType:(CLAuthorizationStatus)type forBundleIdentifier:(NSString *)bundleIdentifier;
 @end
 
 static BOOL PrefBool(CFStringRef key, BOOL defaultValue) {
@@ -207,16 +207,17 @@ static NSString *TodayDateString(void) {
 }
 
 - (void)setupLocationManager {
-    if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
-        self.locationManager = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.Maps"];
-    }
-    if (!self.locationManager) {
-        self.locationManager = [[CLLocationManager alloc] init];
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"com.apple.springboard";
+    if ([CLLocationManager respondsToSelector:@selector(setAuthorizationStatusByType:forBundleIdentifier:)]) {
+        [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusAuthorizedAlways forBundleIdentifier:bundleID];
     }
 
+    self.locationManager = [[CLLocationManager alloc] init];
     self.locationManager.delegate = self;
     self.locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation;
     self.locationManager.distanceFilter = kCLDistanceFilterNone;
+    self.locationManager.activityType = CLActivityTypeOtherNavigation;
+    self.locationManager.pausesLocationUpdatesAutomatically = NO;
 
     CLAuthorizationStatus status = self.locationManager.authorizationStatus;
     if (status == kCLAuthorizationStatusNotDetermined) {
@@ -474,6 +475,7 @@ static NSString *TodayDateString(void) {
     CLAuthorizationStatus status = manager.authorizationStatus;
     if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
         self.speedLabel.text = @"NO GPS";
+        self.distanceLabel.text = [NSString stringWithFormat:@"Auth:%d", (int)status];
     } else if (self.isEnabled && !self.isPaused && !(self.autoPauseOnLock && self.isScreenLocked)) {
         [manager startUpdatingLocation];
     }
@@ -482,6 +484,7 @@ static NSString *TodayDateString(void) {
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
     if (error.code == kCLErrorDenied) {
         self.speedLabel.text = @"NO GPS";
+        self.distanceLabel.text = @"Denied";
     }
 }
 
