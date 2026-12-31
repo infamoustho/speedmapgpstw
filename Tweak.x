@@ -11,22 +11,6 @@ static NSString *const kReloadPrefsNotification = @"com.user.gpsspeedhud/ReloadP
 - (instancetype)initWithEffectiveBundlePath:(NSString *)bundlePath;
 @end
 
-%hook NSBundle
-
-- (id)objectForInfoDictionaryKey:(NSString *)key {
-    id orig = %orig;
-    if (!orig && self == [NSBundle mainBundle]) {
-        if ([key isEqualToString:@"NSLocationWhenInUseUsageDescription"] ||
-            [key isEqualToString:@"NSLocationAlwaysAndWhenInUseUsageDescription"] ||
-            [key isEqualToString:@"NSLocationAlwaysUsageDescription"]) {
-            return @"GPSSpeedHUD uses GPS to measure speed.";
-        }
-    }
-    return orig;
-}
-
-%end
-
 static BOOL PrefBool(CFStringRef key, BOOL defaultValue) {
     CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
     if (!val) return defaultValue;
@@ -242,35 +226,39 @@ static NSString *TodayDateString(void) {
     NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"com.apple.springboard";
     CLLocationManager *mgr = nil;
 
-    switch (self.locationSourceIndex) {
-        case 0:
-            if ([CLLocationManager respondsToSelector:@selector(setAuthorizationStatusByType:forBundleIdentifier:)]) {
-                [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusAuthorizedAlways forBundleIdentifier:bundleID];
-            }
-            mgr = [[CLLocationManager alloc] init];
-            break;
-        case 1:
-            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
-                mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/TimeZone.bundle"];
-            }
-            break;
-        case 2:
-            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
-                mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/Traffic.bundle"];
-            }
-            break;
-        case 3:
-            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
-                mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.weather"];
-            }
-            break;
-        case 4:
-            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
-                mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.Maps"];
-            }
-            break;
-        default:
-            break;
+    @try {
+        switch (self.locationSourceIndex) {
+            case 0:
+                if ([CLLocationManager respondsToSelector:@selector(setAuthorizationStatusByType:forBundleIdentifier:)]) {
+                    [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusAuthorizedAlways forBundleIdentifier:bundleID];
+                }
+                mgr = [[CLLocationManager alloc] init];
+                break;
+            case 1:
+                if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
+                    mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/TimeZone.bundle"];
+                }
+                break;
+            case 2:
+                if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
+                    mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/Traffic.bundle"];
+                }
+                break;
+            case 3:
+                if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
+                    mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.weather"];
+                }
+                break;
+            case 4:
+                if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
+                    mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.Maps"];
+                }
+                break;
+            default:
+                break;
+        }
+    } @catch (NSException *exception) {
+        mgr = nil;
     }
 
     if (!mgr && self.locationSourceIndex < 4) {
