@@ -126,6 +126,11 @@ static NSString *TodayDateString(void) {
 @property (nonatomic, strong) NSString *currentDateString;
 @property (nonatomic, assign) double dailyDistanceMeters;
 @property (nonatomic, assign) NSTimeInterval lastSaveTimestamp;
+@property (nonatomic, assign) double targetSpeedMPS;
+@property (nonatomic, assign) double displayedSpeedMPS;
+@property (nonatomic, assign) BOOL hasValidSpeed;
+@property (nonatomic, assign) NSInteger currentColorTier; // -1: none, 0: green, 1: yellow, 2: red
+@property (nonatomic, strong) NSTimer *speedTimer;
 @property (nonatomic, assign) BOOL isEnabled;
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) BOOL useMPH;
@@ -415,8 +420,10 @@ static NSString *TodayDateString(void) {
     }
 
     if (!self.isEnabled || self.isPaused || (self.autoPauseOnLock && self.isScreenLocked)) {
+        [self stopSpeedInterpolation];
         [self.locationManager stopUpdatingLocation];
         self.lastValidLocation = nil;
+        self.hasValidSpeed = NO;
         [self persistDailyDistanceIfNeeded:YES];
         return;
     }
@@ -430,6 +437,7 @@ static NSString *TodayDateString(void) {
     if (!self.isPaused) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
     }
+    self.currentColorTier = -1;
     self.speedLabel.textColor = [UIColor whiteColor];
     self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
     [self.locationManager startUpdatingLocation];
@@ -509,6 +517,79 @@ static NSString *TodayDateString(void) {
     }
 }
 
+#pragma mark - Smooth Speed Interpolation
+
+- (void)startSpeedInterpolation {
+    if (self.speedTimer) return;
+    self.speedTimer = [NSTimer scheduledTimerWithTimeInterval:0.05
+                                                       target:self
+                                                     selector:@selector(stepSpeedInterpolation)
+                                                     userInfo:nil
+                                                      repeats:YES];
+}
+
+- (void)stopSpeedInterpolation {
+    if (self.speedTimer) {
+        [self.speedTimer invalidate];
+        self.speedTimer = nil;
+    }
+}
+
+- (void)stepSpeedInterpolation {
+    if (!self.isEnabled || self.isPaused || !self.hasValidSpeed) {
+        [self stopSpeedInterpolation];
+        return;
+    }
+
+    double diff = self.targetSpeedMPS - self.displayedSpeedMPS;
+    if (fabs(diff) < 0.04) {
+        self.displayedSpeedMPS = self.targetSpeedMPS;
+        [self renderSpeedValue:self.displayedSpeedMPS];
+        [self stopSpeedInterpolation];
+        return;
+    }
+
+    self.displayedSpeedMPS += diff * 0.28;
+    [self renderSpeedValue:self.displayedSpeedMPS];
+}
+
+- (void)renderSpeedValue:(double)speedMPS {
+    double kmh = speedMPS * 3.6;
+    if (self.useMPH) {
+        double mph = speedMPS * 2.23693629;
+        self.speedLabel.text = [NSString stringWithFormat:@"%.0f mph", mph];
+    } else {
+        self.speedLabel.text = [NSString stringWithFormat:@"%.0f km/h", kmh];
+    }
+
+    if (self.colorBySpeed) {
+        NSInteger tier = (kmh < 30.0) ? 0 : ((kmh <= 60.0) ? 1 : 2);
+        if (tier != self.currentColorTier) {
+            self.currentColorTier = tier;
+            UIColor *speedColor = nil;
+            if (tier == 0) {
+                speedColor = [UIColor colorWithRed:0.25 green:0.90 blue:0.45 alpha:1.0];
+            } else if (tier == 1) {
+                speedColor = [UIColor colorWithRed:1.00 green:0.84 blue:0.15 alpha:1.0];
+            } else {
+                speedColor = [UIColor colorWithRed:1.00 green:0.28 blue:0.28 alpha:1.0];
+            }
+            [UIView transitionWithView:self.speedLabel
+                              duration:0.22
+                               options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                            animations:^{
+                                self.speedLabel.textColor = speedColor;
+                            }
+                            completion:nil];
+            self.pillView.layer.borderColor = [[speedColor colorWithAlphaComponent:0.50] CGColor];
+        }
+    } else if (self.currentColorTier != -1) {
+        self.currentColorTier = -1;
+        self.speedLabel.textColor = [UIColor whiteColor];
+        self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
+    }
+}
+
 #pragma mark - CLLocationManagerDelegate
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
@@ -525,35 +606,25 @@ static NSString *TodayDateString(void) {
         [self persistDailyDistanceIfNeeded:YES];
     }
 
-    // Update speed & color
-    double speedMPS = location.speed;
-    if (speedMPS < 0) {
+    // Update speed with EMA smoothing + 20fps interpolation
+    double rawSpeed = location.speed;
+    if (rawSpeed < 0) {
+        [self stopSpeedInterpolation];
+        self.hasValidSpeed = NO;
+        self.currentColorTier = -1;
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
         self.speedLabel.textColor = [UIColor whiteColor];
         self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
     } else {
-        double kmh = speedMPS * 3.6;
-        if (self.useMPH) {
-            double mph = speedMPS * 2.23693629;
-            self.speedLabel.text = [NSString stringWithFormat:@"%.0f mph", mph];
+        double cleanSpeed = (rawSpeed < 0.4) ? 0.0 : rawSpeed;
+        if (!self.hasValidSpeed) {
+            self.hasValidSpeed = YES;
+            self.targetSpeedMPS = cleanSpeed;
+            self.displayedSpeedMPS = cleanSpeed;
+            [self renderSpeedValue:cleanSpeed];
         } else {
-            self.speedLabel.text = [NSString stringWithFormat:@"%.0f km/h", kmh];
-        }
-
-        if (self.colorBySpeed) {
-            UIColor *speedColor = nil;
-            if (kmh < 30.0) {
-                speedColor = [UIColor colorWithRed:0.25 green:0.90 blue:0.45 alpha:1.0];
-            } else if (kmh <= 60.0) {
-                speedColor = [UIColor colorWithRed:1.00 green:0.84 blue:0.15 alpha:1.0];
-            } else {
-                speedColor = [UIColor colorWithRed:1.00 green:0.28 blue:0.28 alpha:1.0];
-            }
-            self.speedLabel.textColor = speedColor;
-            self.pillView.layer.borderColor = [[speedColor colorWithAlphaComponent:0.50] CGColor];
-        } else {
-            self.speedLabel.textColor = [UIColor whiteColor];
-            self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
+            self.targetSpeedMPS = (self.targetSpeedMPS * 0.35) + (cleanSpeed * 0.65);
+            [self startSpeedInterpolation];
         }
     }
 
@@ -561,7 +632,7 @@ static NSString *TodayDateString(void) {
     if (location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 35.0) {
         if (self.lastValidLocation) {
             CLLocationDistance delta = [location distanceFromLocation:self.lastValidLocation];
-            if (delta >= 3.0 && delta < 500.0 && (speedMPS >= 0.5 || delta >= 15.0)) {
+            if (delta >= 3.0 && delta < 500.0 && (rawSpeed >= 0.5 || delta >= 15.0)) {
                 self.dailyDistanceMeters += delta;
                 self.lastValidLocation = location;
                 [self updateDistanceLabel];
