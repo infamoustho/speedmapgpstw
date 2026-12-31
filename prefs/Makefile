@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 BUNDLE_NAME = GPSSpeedHUDPrefs
 
 GPSSpeedHUDPrefs_FILES = GPSRootListController.m
-GPSSpeedHUDPrefs_FRAMEWORKS = UIKit
+GPSSpeedHUDPrefs_FRAMEWORKS = UIKit CoreFoundation
 GPSSpeedHUDPrefs_PRIVATE_FRAMEWORKS = Preferences
 GPSSpeedHUDPrefs_INSTALL_PATH = /Library/PreferenceBundles
 GPSSpeedHUDPrefs_CFLAGS = -fobjc-arc

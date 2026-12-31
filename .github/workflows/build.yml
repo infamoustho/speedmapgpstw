@@ -15,9 +15,12 @@ jobs:
       - name: Install ldid
         run: brew install ldid
 
-      - name: Setup Theos
+      - name: Setup Theos & Patched iOS SDK
         run: |
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          SDK_URL=$(curl -s https://api.github.com/repos/theos/sdks/releases/latest | grep "browser_download_url" | grep "iPhoneOS16" | head -n 1 | cut -d '"' -f 4)
+          echo "Downloading SDK: $SDK_URL"
+          curl -L "$SDK_URL" | tar -xJ -C $HOME/theos/sdks
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Build Rootless .deb
