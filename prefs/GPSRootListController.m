@@ -11,6 +11,12 @@
     return _specifiers;
 }
 
+- (void)resetDailyDistance {
+    CFPreferencesSetAppValue(CFSTR("dailyDistanceMeters"), (__bridge CFNumberRef)@(0.0), CFSTR("com.user.gpsspeedhud"));
+    CFPreferencesAppSynchronize(CFSTR("com.user.gpsspeedhud"));
+    notify_post("com.user.gpsspeedhud/ReloadPrefs");
+}
+
 - (void)resetPosition {
     CFPreferencesSetAppValue(CFSTR("posX"), NULL, CFSTR("com.user.gpsspeedhud"));
     CFPreferencesSetAppValue(CFSTR("posY"), NULL, CFSTR("com.user.gpsspeedhud"));

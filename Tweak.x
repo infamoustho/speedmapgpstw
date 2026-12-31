@@ -52,6 +52,17 @@ static double PrefDouble(CFStringRef key, double defaultValue, BOOL *exists) {
     return result;
 }
 
+static NSString *PrefString(CFStringRef key, NSString *defaultValue) {
+    CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
+    if (!val) return defaultValue;
+    NSString *result = defaultValue;
+    if (CFGetTypeID(val) == CFStringGetTypeID()) {
+        result = [(__bridge NSString *)val copy];
+    }
+    CFRelease(val);
+    return result;
+}
+
 static void SetPrefBool(CFStringRef key, BOOL value) {
     CFPreferencesSetAppValue(key, value ? kCFBooleanTrue : kCFBooleanFalse, kPrefsDomain);
     CFPreferencesAppSynchronize(kPrefsDomain);
@@ -64,6 +75,22 @@ static void SetPrefDouble(CFStringRef key, double value) {
         CFPreferencesAppSynchronize(kPrefsDomain);
         CFRelease(num);
     }
+}
+
+static void SetPrefString(CFStringRef key, NSString *value) {
+    CFPreferencesSetAppValue(key, (__bridge CFStringRef)value, kPrefsDomain);
+    CFPreferencesAppSynchronize(kPrefsDomain);
+}
+
+static NSString *TodayDateString(void) {
+    static NSDateFormatter *formatter = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        formatter = [[NSDateFormatter alloc] init];
+        formatter.dateFormat = @"yyyy-MM-dd";
+        formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    });
+    return [formatter stringFromDate:[NSDate date]];
 }
 
 @interface GPSSpeedWindow : UIWindow
@@ -88,12 +115,18 @@ static void SetPrefDouble(CFStringRef key, double value) {
 @interface GPSSpeedHUDController : UIViewController <CLLocationManagerDelegate>
 @property (nonatomic, strong) UIVisualEffectView *pillView;
 @property (nonatomic, strong) UILabel *speedLabel;
+@property (nonatomic, strong) UILabel *distanceLabel;
 @property (nonatomic, strong) UIView *leftNotchTrigger;
 @property (nonatomic, strong) UIView *rightNotchTrigger;
 @property (nonatomic, strong) CLLocationManager *locationManager;
+@property (nonatomic, strong) CLLocation *lastValidLocation;
+@property (nonatomic, strong) NSString *currentDateString;
+@property (nonatomic, assign) double dailyDistanceMeters;
+@property (nonatomic, assign) NSTimeInterval lastSaveTimestamp;
 @property (nonatomic, assign) BOOL isEnabled;
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) BOOL useMPH;
+@property (nonatomic, assign) BOOL showDailyDistance;
 @property (nonatomic, assign) BOOL autoPauseOnLock;
 @property (nonatomic, assign) BOOL notchTapEnabled;
 @property (nonatomic, assign) NSInteger notchCorner; // 0: Left, 1: Right, 2: Both
@@ -108,6 +141,7 @@ static void SetPrefDouble(CFStringRef key, double value) {
 
     self.isPaused = NO;
     self.isScreenLocked = NO;
+    self.lastSaveTimestamp = 0;
 
     [self setupPillView];
     [self setupNotchTriggers];
@@ -117,25 +151,28 @@ static void SetPrefDouble(CFStringRef key, double value) {
 }
 
 - (void)setupPillView {
-    CGFloat width = 96.0;
-    CGFloat height = 32.0;
-
     UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     self.pillView = [[UIVisualEffectView alloc] initWithEffect:blur];
-    self.pillView.frame = CGRectMake(16.0, 56.0, width, height);
-    self.pillView.layer.cornerRadius = height / 2.0;
+    self.pillView.frame = CGRectMake(16.0, 56.0, 104.0, 44.0);
+    self.pillView.layer.cornerRadius = 18.0;
     self.pillView.layer.masksToBounds = YES;
     self.pillView.layer.borderWidth = 0.5;
     self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
 
-    self.speedLabel = [[UILabel alloc] initWithFrame:self.pillView.bounds];
-    self.speedLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.speedLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 4.0, 92.0, 20.0)];
     self.speedLabel.textAlignment = NSTextAlignmentCenter;
     self.speedLabel.textColor = [UIColor whiteColor];
     self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
     self.speedLabel.text = @"-- km/h";
 
+    self.distanceLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 23.0, 92.0, 15.0)];
+    self.distanceLabel.textAlignment = NSTextAlignmentCenter;
+    self.distanceLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.78];
+    self.distanceLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightMedium];
+    self.distanceLabel.text = @"0.0 km";
+
     [self.pillView.contentView addSubview:self.speedLabel];
+    [self.pillView.contentView addSubview:self.distanceLabel];
     [self.view addSubview:self.pillView];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
@@ -187,11 +224,55 @@ static void SetPrefDouble(CFStringRef key, double value) {
     }
 }
 
+- (void)syncDailyDistanceForToday {
+    NSString *today = TodayDateString();
+    NSString *savedDate = PrefString(CFSTR("dailyDistanceDate"), @"");
+    if (![today isEqualToString:savedDate]) {
+        self.currentDateString = today;
+        self.dailyDistanceMeters = 0.0;
+        SetPrefString(CFSTR("dailyDistanceDate"), today);
+        SetPrefDouble(CFSTR("dailyDistanceMeters"), 0.0);
+    } else {
+        self.currentDateString = savedDate;
+        BOOL distExists = NO;
+        self.dailyDistanceMeters = PrefDouble(CFSTR("dailyDistanceMeters"), 0.0, &distExists);
+    }
+    [self updateDistanceLabel];
+}
+
+- (void)updateDistanceLabel {
+    if (self.useMPH) {
+        double miles = self.dailyDistanceMeters / 1609.344;
+        self.distanceLabel.text = [NSString stringWithFormat:@"%.1f mi", miles];
+    } else {
+        double km = self.dailyDistanceMeters / 1000.0;
+        self.distanceLabel.text = [NSString stringWithFormat:@"%.1f km", km];
+    }
+}
+
+- (void)updatePillLayout {
+    CGRect frame = self.pillView.frame;
+    if (self.showDailyDistance) {
+        frame.size = CGSizeMake(104.0, 44.0);
+        self.pillView.layer.cornerRadius = 18.0;
+        self.speedLabel.frame = CGRectMake(6.0, 4.0, 92.0, 20.0);
+        self.distanceLabel.frame = CGRectMake(6.0, 23.0, 92.0, 15.0);
+        self.distanceLabel.hidden = NO;
+    } else {
+        frame.size = CGSizeMake(96.0, 32.0);
+        self.pillView.layer.cornerRadius = 16.0;
+        self.speedLabel.frame = CGRectMake(4.0, 0.0, 88.0, 32.0);
+        self.distanceLabel.hidden = YES;
+    }
+    self.pillView.frame = frame;
+}
+
 - (void)loadPreferencesAndApply {
     CFPreferencesAppSynchronize(kPrefsDomain);
 
     self.isEnabled = PrefBool(CFSTR("enabled"), YES);
     self.useMPH = PrefBool(CFSTR("useMPH"), NO);
+    self.showDailyDistance = PrefBool(CFSTR("showDailyDistance"), YES);
     self.autoPauseOnLock = PrefBool(CFSTR("autoPauseOnLock"), YES);
     self.notchTapEnabled = PrefBool(CFSTR("notchTapEnabled"), YES);
     self.notchCorner = PrefInt(CFSTR("notchCorner"), 0);
@@ -204,10 +285,22 @@ static void SetPrefDouble(CFStringRef key, double value) {
     frame.origin.y = hasY ? posY : 56.0;
     self.pillView.frame = frame;
 
+    [self updatePillLayout];
+    [self syncDailyDistanceForToday];
+
     self.leftNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 0 || self.notchCorner == 2));
     self.rightNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 1 || self.notchCorner == 2));
 
     [self applyActiveStateAnimated:NO];
+}
+
+- (void)persistDailyDistanceIfNeeded:(BOOL)force {
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (force || (now - self.lastSaveTimestamp >= 5.0)) {
+        self.lastSaveTimestamp = now;
+        SetPrefString(CFSTR("dailyDistanceDate"), self.currentDateString ?: TodayDateString());
+        SetPrefDouble(CFSTR("dailyDistanceMeters"), self.dailyDistanceMeters);
+    }
 }
 
 - (void)applyActiveStateAnimated:(BOOL)animated {
@@ -240,6 +333,8 @@ static void SetPrefDouble(CFStringRef key, double value) {
 
     if (!self.isEnabled || self.isPaused || (self.autoPauseOnLock && self.isScreenLocked)) {
         [self.locationManager stopUpdatingLocation];
+        self.lastValidLocation = nil;
+        [self persistDailyDistanceIfNeeded:YES];
         return;
     }
 
@@ -322,6 +417,7 @@ static void SetPrefDouble(CFStringRef key, double value) {
 
     self.useMPH = !self.useMPH;
     SetPrefBool(CFSTR("useMPH"), self.useMPH);
+    [self updateDistanceLabel];
 
     if (!self.isPaused) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
@@ -335,18 +431,42 @@ static void SetPrefDouble(CFStringRef key, double value) {
     CLLocation *location = locations.lastObject;
     if (!location) return;
 
+    // Reset daily counter at midnight
+    NSString *today = TodayDateString();
+    if (![today isEqualToString:self.currentDateString]) {
+        self.currentDateString = today;
+        self.dailyDistanceMeters = 0.0;
+        self.lastValidLocation = nil;
+        [self persistDailyDistanceIfNeeded:YES];
+    }
+
+    // Update speed
     double speedMPS = location.speed;
     if (speedMPS < 0) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
-        return;
-    }
-
-    if (self.useMPH) {
+    } else if (self.useMPH) {
         double mph = speedMPS * 2.23693629;
         self.speedLabel.text = [NSString stringWithFormat:@"%.0f mph", mph];
     } else {
         double kmh = speedMPS * 3.6;
         self.speedLabel.text = [NSString stringWithFormat:@"%.0f km/h", kmh];
+    }
+
+    // Accumulate daily distance with anti-jitter filtering
+    if (location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 35.0) {
+        if (self.lastValidLocation) {
+            CLLocationDistance delta = [location distanceFromLocation:self.lastValidLocation];
+            if (delta >= 3.0 && delta < 500.0 && (speedMPS >= 0.5 || delta >= 15.0)) {
+                self.dailyDistanceMeters += delta;
+                self.lastValidLocation = location;
+                [self updateDistanceLabel];
+                [self persistDailyDistanceIfNeeded:NO];
+            } else if (delta >= 500.0) {
+                self.lastValidLocation = location;
+            }
+        } else {
+            self.lastValidLocation = location;
+        }
     }
 }
 

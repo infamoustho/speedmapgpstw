@@ -3,7 +3,7 @@
 Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực tiếp trên màn hình iPhone (SpringBoard) dành cho máy đã jailbreak **Rootless** (như Dopamine trên iPhone XR iOS 16.3).
 
 ## Tính năng
-- Hiển thị tốc độ GPS theo thời gian thực (`km/h` hoặc `mph`) dạng pill nổi trong suốt (Blur).
+- Hiển thị tốc độ GPS theo thời gian thực (`km/h` hoặc `mph`) và **quãng đường đã đi trong ngày (`km` / `mi`)** dạng pill nổi trong suốt (Blur), tự động reset về 0 khi sang ngày mới.
 - **Trang Cài đặt (Settings > GPSSpeedHUD)**:
   - Bật / tắt hiển thị tốc độ (áp dụng ngay không cần Respring).
   - Chọn đơn vị `km/h` hoặc `mph`.
