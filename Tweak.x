@@ -2,9 +2,69 @@
 #import <CoreLocation/CoreLocation.h>
 #import <notify.h>
 
+static CFStringRef const kPrefsDomain = CFSTR("com.user.gpsspeedhud");
+static NSString *const kReloadPrefsNotification = @"com.user.gpsspeedhud/ReloadPrefs";
+
 @interface CLLocationManager (Private)
 - (instancetype)initWithEffectiveBundleIdentifier:(NSString *)bundleIdentifier;
 @end
+
+static BOOL PrefBool(CFStringRef key, BOOL defaultValue) {
+    CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
+    if (!val) return defaultValue;
+    BOOL result = defaultValue;
+    if (CFGetTypeID(val) == CFBooleanGetTypeID()) {
+        result = CFBooleanGetValue((CFBooleanRef)val);
+    } else if (CFGetTypeID(val) == CFNumberGetTypeID()) {
+        int num = 0;
+        CFNumberGetValue((CFNumberRef)val, kCFNumberIntType, &num);
+        result = (num != 0);
+    }
+    CFRelease(val);
+    return result;
+}
+
+static NSInteger PrefInt(CFStringRef key, NSInteger defaultValue) {
+    CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
+    if (!val) return defaultValue;
+    NSInteger result = defaultValue;
+    if (CFGetTypeID(val) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)val, kCFNumberNSIntegerType, &result);
+    }
+    CFRelease(val);
+    return result;
+}
+
+static double PrefDouble(CFStringRef key, double defaultValue, BOOL *exists) {
+    CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
+    if (!val) {
+        if (exists) *exists = NO;
+        return defaultValue;
+    }
+    double result = defaultValue;
+    if (CFGetTypeID(val) == CFNumberGetTypeID()) {
+        CFNumberGetValue((CFNumberRef)val, kCFNumberDoubleType, &result);
+        if (exists) *exists = YES;
+    } else if (exists) {
+        *exists = NO;
+    }
+    CFRelease(val);
+    return result;
+}
+
+static void SetPrefBool(CFStringRef key, BOOL value) {
+    CFPreferencesSetAppValue(key, value ? kCFBooleanTrue : kCFBooleanFalse, kPrefsDomain);
+    CFPreferencesAppSynchronize(kPrefsDomain);
+}
+
+static void SetPrefDouble(CFStringRef key, double value) {
+    CFNumberRef num = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &value);
+    if (num) {
+        CFPreferencesSetAppValue(key, num, kPrefsDomain);
+        CFPreferencesAppSynchronize(kPrefsDomain);
+        CFRelease(num);
+    }
+}
 
 @interface GPSSpeedWindow : UIWindow
 @end
@@ -28,15 +88,17 @@
 @interface GPSSpeedHUDController : UIViewController <CLLocationManagerDelegate>
 @property (nonatomic, strong) UIVisualEffectView *pillView;
 @property (nonatomic, strong) UILabel *speedLabel;
+@property (nonatomic, strong) UIView *leftNotchTrigger;
+@property (nonatomic, strong) UIView *rightNotchTrigger;
 @property (nonatomic, strong) CLLocationManager *locationManager;
+@property (nonatomic, assign) BOOL isEnabled;
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) BOOL useMPH;
+@property (nonatomic, assign) BOOL autoPauseOnLock;
+@property (nonatomic, assign) BOOL notchTapEnabled;
+@property (nonatomic, assign) NSInteger notchCorner; // 0: Left, 1: Right, 2: Both
 @property (nonatomic, assign) BOOL isScreenLocked;
 @end
-
-static NSString *const kPosXKey = @"GPSSpeedHUD_PosX";
-static NSString *const kPosYKey = @"GPSSpeedHUD_PosY";
-static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
 
 @implementation GPSSpeedHUDController
 
@@ -44,29 +106,23 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor clearColor];
 
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    self.useMPH = [defaults boolForKey:kUseMPHKey];
     self.isPaused = NO;
     self.isScreenLocked = NO;
 
     [self setupPillView];
+    [self setupNotchTriggers];
     [self setupLocationManager];
-    [self registerLockStateObserver];
+    [self loadPreferencesAndApply];
+    [self registerObservers];
 }
 
 - (void)setupPillView {
     CGFloat width = 96.0;
     CGFloat height = 32.0;
 
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    CGFloat defaultX = 16.0;
-    CGFloat defaultY = 56.0;
-    CGFloat posX = ([defaults objectForKey:kPosXKey] != nil) ? [defaults doubleForKey:kPosXKey] : defaultX;
-    CGFloat posY = ([defaults objectForKey:kPosYKey] != nil) ? [defaults doubleForKey:kPosYKey] : defaultY;
-
     UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     self.pillView = [[UIVisualEffectView alloc] initWithEffect:blur];
-    self.pillView.frame = CGRectMake(posX, posY, width, height);
+    self.pillView.frame = CGRectMake(16.0, 56.0, width, height);
     self.pillView.layer.cornerRadius = height / 2.0;
     self.pillView.layer.masksToBounds = YES;
     self.pillView.layer.borderWidth = 0.5;
@@ -77,7 +133,7 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     self.speedLabel.textAlignment = NSTextAlignmentCenter;
     self.speedLabel.textColor = [UIColor whiteColor];
     self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
+    self.speedLabel.text = @"-- km/h";
 
     [self.pillView.contentView addSubview:self.speedLabel];
     [self.view addSubview:self.pillView];
@@ -91,6 +147,26 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     longPress.minimumPressDuration = 0.5;
     [self.pillView addGestureRecognizer:longPress];
+}
+
+- (void)setupNotchTriggers {
+    CGFloat screenWidth = CGRectGetWidth(self.view.bounds);
+    CGFloat triggerWidth = 96.0;
+    CGFloat triggerHeight = 42.0;
+
+    self.leftNotchTrigger = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, triggerWidth, triggerHeight)];
+    self.leftNotchTrigger.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.001];
+    self.leftNotchTrigger.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+    UITapGestureRecognizer *leftTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleNotchCornerTap:)];
+    [self.leftNotchTrigger addGestureRecognizer:leftTap];
+    [self.view addSubview:self.leftNotchTrigger];
+
+    self.rightNotchTrigger = [[UIView alloc] initWithFrame:CGRectMake(screenWidth - triggerWidth, 0.0, triggerWidth, triggerHeight)];
+    self.rightNotchTrigger.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.001];
+    self.rightNotchTrigger.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin;
+    UITapGestureRecognizer *rightTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleNotchCornerTap:)];
+    [self.rightNotchTrigger addGestureRecognizer:rightTap];
+    [self.view addSubview:self.rightNotchTrigger];
 }
 
 - (void)setupLocationManager {
@@ -108,33 +184,107 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     CLAuthorizationStatus status = self.locationManager.authorizationStatus;
     if (status == kCLAuthorizationStatusNotDetermined) {
         [self.locationManager requestAlwaysAuthorization];
-    } else if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
+    }
+}
+
+- (void)loadPreferencesAndApply {
+    CFPreferencesAppSynchronize(kPrefsDomain);
+
+    self.isEnabled = PrefBool(CFSTR("enabled"), YES);
+    self.useMPH = PrefBool(CFSTR("useMPH"), NO);
+    self.autoPauseOnLock = PrefBool(CFSTR("autoPauseOnLock"), YES);
+    self.notchTapEnabled = PrefBool(CFSTR("notchTapEnabled"), YES);
+    self.notchCorner = PrefInt(CFSTR("notchCorner"), 0);
+
+    BOOL hasX = NO, hasY = NO;
+    double posX = PrefDouble(CFSTR("posX"), 16.0, &hasX);
+    double posY = PrefDouble(CFSTR("posY"), 56.0, &hasY);
+    CGRect frame = self.pillView.frame;
+    frame.origin.x = hasX ? posX : 16.0;
+    frame.origin.y = hasY ? posY : 56.0;
+    self.pillView.frame = frame;
+
+    self.leftNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 0 || self.notchCorner == 2));
+    self.rightNotchTrigger.hidden = !(self.notchTapEnabled && (self.notchCorner == 1 || self.notchCorner == 2));
+
+    [self applyActiveStateAnimated:NO];
+}
+
+- (void)applyActiveStateAnimated:(BOOL)animated {
+    void (^uiBlock)(void) = ^{
+        self.pillView.hidden = !self.isEnabled;
+        self.pillView.alpha = self.isEnabled ? (self.isPaused ? 0.6 : 1.0) : 0.0;
+    };
+
+    if (animated) {
+        if (self.isEnabled) {
+            self.pillView.hidden = NO;
+            self.pillView.alpha = 0.0;
+            self.pillView.transform = CGAffineTransformMakeScale(0.88, 0.88);
+            [UIView animateWithDuration:0.22 animations:^{
+                self.pillView.alpha = self.isPaused ? 0.6 : 1.0;
+                self.pillView.transform = CGAffineTransformIdentity;
+            }];
+        } else {
+            [UIView animateWithDuration:0.18 animations:^{
+                self.pillView.alpha = 0.0;
+            } completion:^(BOOL finished) {
+                if (!self.isEnabled) {
+                    self.pillView.hidden = YES;
+                }
+            }];
+        }
+    } else {
+        uiBlock();
+    }
+
+    if (!self.isEnabled || self.isPaused || (self.autoPauseOnLock && self.isScreenLocked)) {
+        [self.locationManager stopUpdatingLocation];
+        return;
+    }
+
+    CLAuthorizationStatus status = self.locationManager.authorizationStatus;
+    if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
         self.speedLabel.text = @"NO GPS";
         return;
     }
 
+    if (!self.isPaused) {
+        self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
+    }
     [self.locationManager startUpdatingLocation];
 }
 
-- (void)registerLockStateObserver {
-    int token = 0;
+- (void)registerObservers {
+    int lockToken = 0;
     __weak typeof(self) weakSelf = self;
-    notify_register_dispatch("com.apple.springboard.lockstate", &token, dispatch_get_main_queue(), ^(int t) {
+    notify_register_dispatch("com.apple.springboard.lockstate", &lockToken, dispatch_get_main_queue(), ^(int t) {
         uint64_t state = 0;
         notify_get_state(t, &state);
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
         strongSelf.isScreenLocked = (state == 1);
-        if (strongSelf.isScreenLocked) {
-            [strongSelf.locationManager stopUpdatingLocation];
-        } else if (!strongSelf.isPaused) {
-            [strongSelf.locationManager startUpdatingLocation];
+        if (strongSelf.autoPauseOnLock) {
+            [strongSelf applyActiveStateAnimated:NO];
         }
+    });
+
+    int prefsToken = 0;
+    notify_register_dispatch(kReloadPrefsNotification.UTF8String, &prefsToken, dispatch_get_main_queue(), ^(int t) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf loadPreferencesAndApply];
     });
 }
 
 #pragma mark - Gestures
+
+- (void)handleNotchCornerTap:(UITapGestureRecognizer *)gesture {
+    self.isEnabled = !self.isEnabled;
+    SetPrefBool(CFSTR("enabled"), self.isEnabled);
+    [self applyActiveStateAnimated:YES];
+}
 
 - (void)handlePan:(UIPanGestureRecognizer *)gesture {
     CGPoint translation = [gesture translationInView:self.view];
@@ -154,32 +304,24 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     [gesture setTranslation:CGPointZero inView:self.view];
 
     if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
-        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        [defaults setDouble:CGRectGetMinX(self.pillView.frame) forKey:kPosXKey];
-        [defaults setDouble:CGRectGetMinY(self.pillView.frame) forKey:kPosYKey];
+        SetPrefDouble(CFSTR("posX"), CGRectGetMinX(self.pillView.frame));
+        SetPrefDouble(CFSTR("posY"), CGRectGetMinY(self.pillView.frame));
     }
 }
 
 - (void)handleTap:(UITapGestureRecognizer *)gesture {
     self.isPaused = !self.isPaused;
     if (self.isPaused) {
-        [self.locationManager stopUpdatingLocation];
         self.speedLabel.text = @"PAUSED";
-        self.pillView.alpha = 0.6;
-    } else {
-        self.pillView.alpha = 1.0;
-        self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
-        if (!self.isScreenLocked) {
-            [self.locationManager startUpdatingLocation];
-        }
     }
+    [self applyActiveStateAnimated:NO];
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) return;
 
     self.useMPH = !self.useMPH;
-    [[NSUserDefaults standardUserDefaults] setBool:self.useMPH forKey:kUseMPHKey];
+    SetPrefBool(CFSTR("useMPH"), self.useMPH);
 
     if (!self.isPaused) {
         self.speedLabel.text = self.useMPH ? @"-- mph" : @"-- km/h";
@@ -189,7 +331,7 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
 #pragma mark - CLLocationManagerDelegate
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
-    if (self.isPaused) return;
+    if (!self.isEnabled || self.isPaused) return;
     CLLocation *location = locations.lastObject;
     if (!location) return;
 
@@ -212,7 +354,7 @@ static NSString *const kUseMPHKey = @"GPSSpeedHUD_UseMPH";
     CLAuthorizationStatus status = manager.authorizationStatus;
     if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
         self.speedLabel.text = @"NO GPS";
-    } else if (!self.isPaused && !self.isScreenLocked) {
+    } else if (self.isEnabled && !self.isPaused && !(self.autoPauseOnLock && self.isScreenLocked)) {
         [manager startUpdatingLocation];
     }
 }

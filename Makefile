@@ -13,3 +13,6 @@ GPSSpeedHUD_CFLAGS = -fobjc-arc
 GPSSpeedHUD_FRAMEWORKS = UIKit CoreLocation Foundation QuartzCore
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+SUBPROJECTS += prefs
+include $(THEOS_MAKE_PATH)/aggregate.mk

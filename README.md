@@ -4,19 +4,26 @@ Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực ti
 
 ## Tính năng
 - Hiển thị tốc độ GPS theo thời gian thực (`km/h` hoặc `mph`) dạng pill nổi trong suốt (Blur).
-- **Kéo thả tự do**: Chạm giữ và kéo để di chuyển vị trí HUD đến bất kỳ đâu trên màn hình (tự động lưu vị trí).
-- **Chạm 1 lần (Tap)**: Tạm dừng / tiếp tục đo GPS (`PAUSED`) để tiết kiệm pin khi không di chuyển.
-- **Nhấn giữ (Long Press)**: Chuyển đổi qua lại giữa `km/h` và `mph`.
-- **Tự động tiết kiệm pin**: Tự ngắt GPS khi khóa màn hình và tự bật lại khi mở khóa.
+- **Trang Cài đặt (Settings > GPSSpeedHUD)**:
+  - Bật / tắt hiển thị tốc độ (áp dụng ngay không cần Respring).
+  - Chọn đơn vị `km/h` hoặc `mph`.
+  - Bật / tắt tự động ngắt GPS khi khóa màn hình.
+  - Cấu hình **Chạm góc tai thỏ** (Góc trái / Góc phải / Cả hai / Tắt).
+  - Nút đặt lại vị trí HUD mặc định và nút Respring.
+- **Chạm góc tai thỏ**: Chạm vào vùng góc trên bên trái (hoặc phải) tai thỏ để ẩn/hiện nhanh HUD và bật/tắt GPS.
+- **Thao tác trực tiếp trên HUD**:
+  - **Kéo thả**: Di chuyển vị trí HUD đến bất kỳ đâu trên màn hình (tự động lưu vị trí).
+  - **Chạm 1 lần (Tap)**: Tạm dừng / tiếp tục đo GPS (`PAUSED`) để tiết kiệm pin.
+  - **Nhấn giữ (Long Press)**: Đổi nhanh giữa `km/h` và `mph`.
 
 ## Lưu ý trước khi dùng
-- Đảm bảo **Dịch vụ định vị (Location Services)** đang bật trong *Cài đặt > Quyền riêng tư & Bảo mật > Dịch vụ định vị* và ứng dụng **Bản đồ (Apple Maps)** được cấp quyền truy cập vị trí (tweak mượn quyền `com.apple.Maps` thông qua `SpringBoard`).
-- Nếu màn hình hiện `NO GPS`, hãy kiểm tra lại quyền vị trí của Apple Maps hoặc bật GPS.
+- Cần cài sẵn **PreferenceLoader** (thường có sẵn trên repo mặc định của Sileo/Dopamine) để hiện mục cài đặt trong Settings.
+- Đảm bảo **Dịch vụ định vị (Location Services)** đang bật và ứng dụng **Bản đồ (Apple Maps)** được cấp quyền truy cập vị trí.
 
 ## Cách build ra file `.deb`
 
 ### Cách 1: Dùng GitHub Actions (Không cần máy Mac)
-1. Tạo một repo trên GitHub và push toàn bộ thư mục `GPSSpeedHUD` lên nhánh `main`.
+1. Push code lên nhánh `main`.
 2. Vào tab **Actions** trên GitHub, chờ workflow **Build Rootless Tweak (.deb)** chạy xong.
 3. Tải file `.deb` trong mục **Artifacts** (`GPSSpeedHUD-rootless-deb`).
 
