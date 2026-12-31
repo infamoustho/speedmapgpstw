@@ -7,7 +7,25 @@ static NSString *const kReloadPrefsNotification = @"com.user.gpsspeedhud/ReloadP
 
 @interface CLLocationManager (Private)
 + (void)setAuthorizationStatusByType:(CLAuthorizationStatus)type forBundleIdentifier:(NSString *)bundleIdentifier;
+- (instancetype)initWithEffectiveBundleIdentifier:(NSString *)bundleIdentifier;
+- (instancetype)initWithEffectiveBundlePath:(NSString *)bundlePath;
 @end
+
+%hook NSBundle
+
+- (id)objectForInfoDictionaryKey:(NSString *)key {
+    id orig = %orig;
+    if (!orig && self == [NSBundle mainBundle]) {
+        if ([key isEqualToString:@"NSLocationWhenInUseUsageDescription"] ||
+            [key isEqualToString:@"NSLocationAlwaysAndWhenInUseUsageDescription"] ||
+            [key isEqualToString:@"NSLocationAlwaysUsageDescription"]) {
+            return @"GPSSpeedHUD uses GPS to measure speed.";
+        }
+    }
+    return orig;
+}
+
+%end
 
 static BOOL PrefBool(CFStringRef key, BOOL defaultValue) {
     CFPropertyListRef val = CFPreferencesCopyAppValue(key, kPrefsDomain);
@@ -119,6 +137,7 @@ static NSString *TodayDateString(void) {
 @property (nonatomic, strong) UIView *leftNotchTrigger;
 @property (nonatomic, strong) UIView *rightNotchTrigger;
 @property (nonatomic, strong) CLLocationManager *locationManager;
+@property (nonatomic, assign) NSInteger locationSourceIndex;
 @property (nonatomic, strong) CLLocation *lastValidLocation;
 @property (nonatomic, strong) NSString *currentDateString;
 @property (nonatomic, assign) double dailyDistanceMeters;
@@ -207,12 +226,64 @@ static NSString *TodayDateString(void) {
 }
 
 - (void)setupLocationManager {
-    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"com.apple.springboard";
-    if ([CLLocationManager respondsToSelector:@selector(setAuthorizationStatusByType:forBundleIdentifier:)]) {
-        [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusAuthorizedAlways forBundleIdentifier:bundleID];
+    self.locationSourceIndex = 0;
+    [self initLocationManagerForCurrentSource];
+}
+
+- (void)initLocationManagerForCurrentSource {
+    if (self.locationManager) {
+        [self.locationManager stopUpdatingLocation];
+        self.locationManager.delegate = nil;
+        self.locationManager = nil;
     }
 
-    self.locationManager = [[CLLocationManager alloc] init];
+    NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"com.apple.springboard";
+    CLLocationManager *mgr = nil;
+
+    switch (self.locationSourceIndex) {
+        case 0:
+            if ([CLLocationManager respondsToSelector:@selector(setAuthorizationStatusByType:forBundleIdentifier:)]) {
+                [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusAuthorizedAlways forBundleIdentifier:bundleID];
+            }
+            mgr = [[CLLocationManager alloc] init];
+            break;
+        case 1:
+            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
+                mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/TimeZone.bundle"];
+            }
+            break;
+        case 2:
+            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundlePath:)]) {
+                mgr = [[CLLocationManager alloc] initWithEffectiveBundlePath:@"/System/Library/LocationBundles/Traffic.bundle"];
+            }
+            break;
+        case 3:
+            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
+                mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.weather"];
+            }
+            break;
+        case 4:
+            if ([CLLocationManager instancesRespondToSelector:@selector(initWithEffectiveBundleIdentifier:)]) {
+                mgr = [[CLLocationManager alloc] initWithEffectiveBundleIdentifier:@"com.apple.Maps"];
+            }
+            break;
+        default:
+            break;
+    }
+
+    if (!mgr && self.locationSourceIndex < 4) {
+        self.locationSourceIndex++;
+        [self initLocationManagerForCurrentSource];
+        return;
+    }
+
+    if (!mgr) {
+        self.speedLabel.text = @"NO GPS";
+        self.distanceLabel.text = @"NoAuth";
+        return;
+    }
+
+    self.locationManager = mgr;
     self.locationManager.delegate = self;
     self.locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation;
     self.locationManager.distanceFilter = kCLDistanceFilterNone;
@@ -220,7 +291,13 @@ static NSString *TodayDateString(void) {
     self.locationManager.pausesLocationUpdatesAutomatically = NO;
 
     CLAuthorizationStatus status = self.locationManager.authorizationStatus;
-    if (status == kCLAuthorizationStatusNotDetermined) {
+    if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
+        if (self.locationSourceIndex < 4) {
+            self.locationSourceIndex++;
+            [self initLocationManagerForCurrentSource];
+            return;
+        }
+    } else if (status == kCLAuthorizationStatusNotDetermined) {
         [self.locationManager requestAlwaysAuthorization];
     }
 }
@@ -474,6 +551,14 @@ static NSString *TodayDateString(void) {
 - (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
     CLAuthorizationStatus status = manager.authorizationStatus;
     if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
+        if (self.locationSourceIndex < 4) {
+            self.locationSourceIndex++;
+            [self initLocationManagerForCurrentSource];
+            if (self.isEnabled && !self.isPaused && !(self.autoPauseOnLock && self.isScreenLocked)) {
+                [self.locationManager startUpdatingLocation];
+            }
+            return;
+        }
         self.speedLabel.text = @"NO GPS";
         self.distanceLabel.text = [NSString stringWithFormat:@"Auth:%d", (int)status];
     } else if (self.isEnabled && !self.isPaused && !(self.autoPauseOnLock && self.isScreenLocked)) {
@@ -483,6 +568,14 @@ static NSString *TodayDateString(void) {
 
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
     if (error.code == kCLErrorDenied) {
+        if (self.locationSourceIndex < 4) {
+            self.locationSourceIndex++;
+            [self initLocationManagerForCurrentSource];
+            if (self.isEnabled && !self.isPaused && !(self.autoPauseOnLock && self.isScreenLocked)) {
+                [self.locationManager startUpdatingLocation];
+            }
+            return;
+        }
         self.speedLabel.text = @"NO GPS";
         self.distanceLabel.text = @"Denied";
     }
