@@ -68,9 +68,23 @@
 			<key>defaults</key>
 			<string>com.user.gpsspeedhud</string>
 			<key>key</key>
+			<string>autoHideWhenStopped</string>
+			<key>label</key>
+			<string>Tự ẩn khi dừng xe (chạy ngầm GPS)</string>
+			<key>PostNotification</key>
+			<string>com.user.gpsspeedhud/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.user.gpsspeedhud</string>
+			<key>key</key>
 			<string>autoPauseOnLock</string>
 			<key>label</key>
-			<string>Tự tắt GPS khi khóa màn hình</string>
+			<string>Tự ngắt GPS khi khóa màn hình</string>
 			<key>PostNotification</key>
 			<string>com.user.gpsspeedhud/ReloadPrefs</string>
 		</dict>

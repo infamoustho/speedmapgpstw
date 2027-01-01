@@ -136,6 +136,9 @@ static NSString *TodayDateString(void) {
 @property (nonatomic, assign) BOOL useMPH;
 @property (nonatomic, assign) BOOL showDailyDistance;
 @property (nonatomic, assign) BOOL colorBySpeed;
+@property (nonatomic, assign) BOOL autoHideWhenStopped;
+@property (nonatomic, assign) BOOL isAutoHidden;
+@property (nonatomic, assign) NSTimeInterval stoppedSinceTimestamp;
 @property (nonatomic, assign) double hudScale;
 @property (nonatomic, assign) BOOL autoPauseOnLock;
 @property (nonatomic, assign) BOOL notchTapEnabled;
@@ -163,22 +166,22 @@ static NSString *TodayDateString(void) {
 - (void)setupPillView {
     UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     self.pillView = [[UIVisualEffectView alloc] initWithEffect:blur];
-    self.pillView.frame = CGRectMake(16.0, 56.0, 104.0, 44.0);
+    self.pillView.frame = CGRectMake(16.0, 56.0, 108.0, 46.0);
     self.pillView.layer.cornerRadius = 18.0;
     self.pillView.layer.masksToBounds = YES;
     self.pillView.layer.borderWidth = 0.5;
     self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
 
-    self.speedLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 4.0, 92.0, 20.0)];
+    self.speedLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 4.0, 96.0, 22.0)];
     self.speedLabel.textAlignment = NSTextAlignmentCenter;
     self.speedLabel.textColor = [UIColor whiteColor];
-    self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightHeavy];
     self.speedLabel.text = @"-- km/h";
 
-    self.distanceLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 23.0, 92.0, 15.0)];
+    self.distanceLabel = [[UILabel alloc] initWithFrame:CGRectMake(6.0, 25.0, 96.0, 16.0)];
     self.distanceLabel.textAlignment = NSTextAlignmentCenter;
-    self.distanceLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.78];
-    self.distanceLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightMedium];
+    self.distanceLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.85];
+    self.distanceLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.0 weight:UIFontWeightBold];
     self.distanceLabel.text = @"0.0 km";
 
     [self.pillView.contentView addSubview:self.speedLabel];
@@ -328,15 +331,15 @@ static NSString *TodayDateString(void) {
 
     CGPoint oldOrigin = self.pillView.frame.origin;
     if (self.showDailyDistance) {
-        self.pillView.bounds = CGRectMake(0.0, 0.0, 104.0, 44.0);
+        self.pillView.bounds = CGRectMake(0.0, 0.0, 108.0, 46.0);
         self.pillView.layer.cornerRadius = 18.0;
-        self.speedLabel.frame = CGRectMake(6.0, 4.0, 92.0, 20.0);
-        self.distanceLabel.frame = CGRectMake(6.0, 23.0, 92.0, 15.0);
+        self.speedLabel.frame = CGRectMake(6.0, 4.0, 96.0, 22.0);
+        self.distanceLabel.frame = CGRectMake(6.0, 25.0, 96.0, 16.0);
         self.distanceLabel.hidden = NO;
     } else {
-        self.pillView.bounds = CGRectMake(0.0, 0.0, 96.0, 32.0);
-        self.pillView.layer.cornerRadius = 16.0;
-        self.speedLabel.frame = CGRectMake(4.0, 0.0, 88.0, 32.0);
+        self.pillView.bounds = CGRectMake(0.0, 0.0, 100.0, 34.0);
+        self.pillView.layer.cornerRadius = 17.0;
+        self.speedLabel.frame = CGRectMake(4.0, 0.0, 92.0, 34.0);
         self.distanceLabel.hidden = YES;
     }
 
@@ -352,6 +355,11 @@ static NSString *TodayDateString(void) {
     self.useMPH = PrefBool(CFSTR("useMPH"), NO);
     self.showDailyDistance = PrefBool(CFSTR("showDailyDistance"), YES);
     self.colorBySpeed = PrefBool(CFSTR("colorBySpeed"), YES);
+    self.autoHideWhenStopped = PrefBool(CFSTR("autoHideWhenStopped"), YES);
+    if (!self.autoHideWhenStopped) {
+        self.isAutoHidden = NO;
+        self.stoppedSinceTimestamp = 0;
+    }
     BOOL scaleExists = NO;
     double scale = PrefDouble(CFSTR("hudScale"), 1.0, &scaleExists);
     self.hudScale = MAX(0.75, MIN(1.80, scale));
@@ -392,13 +400,15 @@ static NSString *TodayDateString(void) {
 }
 
 - (void)applyActiveStateAnimated:(BOOL)animated {
+    BOOL shouldShowPill = self.isEnabled && !(self.autoHideWhenStopped && self.isAutoHidden);
+
     void (^uiBlock)(void) = ^{
-        self.pillView.hidden = !self.isEnabled;
-        self.pillView.alpha = self.isEnabled ? (self.isPaused ? 0.6 : 1.0) : 0.0;
+        self.pillView.hidden = !shouldShowPill;
+        self.pillView.alpha = shouldShowPill ? (self.isPaused ? 0.6 : 1.0) : 0.0;
     };
 
     if (animated) {
-        if (self.isEnabled) {
+        if (shouldShowPill) {
             self.pillView.hidden = NO;
             self.pillView.alpha = 0.0;
             self.pillView.transform = CGAffineTransformMakeScale(self.hudScale * 0.88, self.hudScale * 0.88);
@@ -410,7 +420,7 @@ static NSString *TodayDateString(void) {
             [UIView animateWithDuration:0.18 animations:^{
                 self.pillView.alpha = 0.0;
             } completion:^(BOOL finished) {
-                if (!self.isEnabled) {
+                if (!(self.isEnabled && !(self.autoHideWhenStopped && self.isAutoHidden))) {
                     self.pillView.hidden = YES;
                 }
             }];
@@ -470,6 +480,8 @@ static NSString *TodayDateString(void) {
 
 - (void)handleNotchCornerTap:(UITapGestureRecognizer *)gesture {
     self.isEnabled = !self.isEnabled;
+    self.isAutoHidden = NO;
+    self.stoppedSinceTimestamp = 0;
     SetPrefBool(CFSTR("enabled"), self.isEnabled);
     [self applyActiveStateAnimated:YES];
 }
@@ -617,6 +629,30 @@ static NSString *TodayDateString(void) {
         self.pillView.layer.borderColor = [[UIColor colorWithWhite:1.0 alpha:0.22] CGColor];
     } else {
         double cleanSpeed = (rawSpeed < 0.4) ? 0.0 : rawSpeed;
+
+        // Auto-hide HUD when stopped while keeping GPS running in background
+        if (self.autoHideWhenStopped) {
+            NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+            if (cleanSpeed >= 0.8) {
+                self.stoppedSinceTimestamp = 0;
+                if (self.isAutoHidden) {
+                    self.isAutoHidden = NO;
+                    [self applyActiveStateAnimated:YES];
+                }
+            } else {
+                if (self.stoppedSinceTimestamp == 0) {
+                    self.stoppedSinceTimestamp = now;
+                } else if (!self.isAutoHidden && (now - self.stoppedSinceTimestamp >= 3.0)) {
+                    self.isAutoHidden = YES;
+                    [self applyActiveStateAnimated:YES];
+                }
+            }
+        } else if (self.isAutoHidden) {
+            self.isAutoHidden = NO;
+            self.stoppedSinceTimestamp = 0;
+            [self applyActiveStateAnimated:YES];
+        }
+
         if (!self.hasValidSpeed) {
             self.hasValidSpeed = YES;
             self.targetSpeedMPS = cleanSpeed;

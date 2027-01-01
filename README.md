@@ -9,7 +9,8 @@ Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực ti
   - Chọn đơn vị `km/h` hoặc `mph`.
   - Bật / tắt **báo tốc độ theo màu** (`< 30 km/h`: Xanh lá, `30 – 60 km/h`: Vàng, `> 60 km/h`: Đỏ).
   - Thanh trượt tùy chỉnh **kích thước HUD** (`0.75x – 1.80x`).
-  - Bật / tắt tự động ngắt GPS khi khóa màn hình.
+  - Bật / tắt **tự ẩn HUD khi dừng xe** (vẫn chạy ngầm GPS để tự hiện lại khi di chuyển).
+  - Bật / tắt **tự ngắt GPS khi khóa màn hình** (tắt mục này để chạy ngầm liên tục cả khi khóa máy).
   - Cấu hình **Chạm góc tai thỏ** (Góc trái / Góc phải / Cả hai / Tắt).
   - Nút đặt lại vị trí HUD mặc định và nút Respring.
 - **Chạm góc tai thỏ**: Chạm vào vùng góc trên bên trái (hoặc phải) tai thỏ để ẩn/hiện nhanh HUD và bật/tắt GPS.
