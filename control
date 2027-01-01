@@ -1,6 +1,6 @@
 Package: com.user.gpsspeedhud
 Name: GPSSpeedHUD
-Version: 1.5.0
+Version: 1.5.1
 Architecture: iphoneos-arm64
 Description: Hien thi toc do GPS (km/h, mph) truc tiep tren man hinh iOS, co Cai dat va cham goc tai tho de bat/tat nhanh (Rootless iOS 15-16+).
 Maintainer: User

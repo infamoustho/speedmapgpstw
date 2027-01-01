@@ -92,9 +92,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Vị trí phủ lên tai thỏ</string>
+			<string>Phủ lên tai thỏ bên trái (vùng đồng hồ)</string>
 			<key>footerText</key>
-			<string>Hiển thị cố định ở giữa tai thỏ dưới dạng lớp phủ độc lập (windowLevel cao), không can thiệp hay xung đột với các tweak tai thỏ/Dynamic Island khác. Thanh trượt chỉnh độ cao từ mép trên (0 – 45).</string>
+			<string>Thu gọn font chữ và kích thước để khớp vào vùng tai thỏ bên trái (chỗ hiển thị thời gian của iPhone XR) dưới dạng lớp phủ độc lập, không xung đột với tweak tai thỏ khác. Thanh trượt chỉnh độ cao từ mép trên (0 – 45).</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -106,7 +106,7 @@
 			<key>key</key>
 			<string>notchOverlayMode</string>
 			<key>label</key>
-			<string>Cố định phủ lên tai thỏ</string>
+			<string>Phủ lên tai thỏ bên trái</string>
 			<key>PostNotification</key>
 			<string>com.user.gpsspeedhud/ReloadPrefs</string>
 		</dict>
@@ -114,7 +114,7 @@
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
-			<real>6.0</real>
+			<real>12.0</real>
 			<key>defaults</key>
 			<string>com.user.gpsspeedhud</string>
 			<key>key</key>

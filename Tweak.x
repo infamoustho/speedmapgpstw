@@ -340,24 +340,48 @@ static NSString *TodayDateString(void) {
     self.pillView.transform = CGAffineTransformIdentity;
 
     CGPoint oldOrigin = self.pillView.frame.origin;
-    if (self.showDailyDistance) {
-        self.pillView.bounds = CGRectMake(0.0, 0.0, 108.0, 46.0);
-        self.pillView.layer.cornerRadius = 18.0;
-        self.speedLabel.frame = CGRectMake(6.0, 4.0, 96.0, 22.0);
-        self.distanceLabel.frame = CGRectMake(6.0, 25.0, 96.0, 16.0);
-        self.distanceLabel.hidden = NO;
-    } else {
-        self.pillView.bounds = CGRectMake(0.0, 0.0, 100.0, 34.0);
-        self.pillView.layer.cornerRadius = 17.0;
-        self.speedLabel.frame = CGRectMake(4.0, 0.0, 92.0, 34.0);
-        self.distanceLabel.hidden = YES;
-    }
-
     if (self.notchOverlayMode) {
-        CGFloat screenWidth = CGRectGetWidth(self.view.bounds);
+        // Compact size & font tailored to fit the left notch ear (time area) on iPhone XR
+        if (self.showDailyDistance) {
+            self.pillView.bounds = CGRectMake(0.0, 0.0, 86.0, 34.0);
+            self.pillView.layer.cornerRadius = 15.0;
+            self.speedLabel.frame = CGRectMake(4.0, 2.0, 78.0, 17.0);
+            self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightHeavy];
+            self.distanceLabel.frame = CGRectMake(4.0, 18.0, 78.0, 13.0);
+            self.distanceLabel.font = [UIFont monospacedDigitSystemFontOfSize:9.5 weight:UIFontWeightBold];
+            self.distanceLabel.hidden = NO;
+        } else {
+            self.pillView.bounds = CGRectMake(0.0, 0.0, 82.0, 24.0);
+            self.pillView.layer.cornerRadius = 12.0;
+            self.speedLabel.frame = CGRectMake(4.0, 0.0, 74.0, 24.0);
+            self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightHeavy];
+            self.distanceLabel.hidden = YES;
+        }
+
+        CGFloat scaledWidth = CGRectGetWidth(self.pillView.bounds) * self.hudScale;
         CGFloat scaledHeight = CGRectGetHeight(self.pillView.bounds) * self.hudScale;
-        self.pillView.center = CGPointMake(screenWidth / 2.0, self.notchOffsetY + scaledHeight / 2.0);
+        CGFloat screenWidth = CGRectGetWidth(self.view.bounds);
+        CGFloat leftEarWidth = MAX(96.0, (screenWidth - 209.0) / 2.0);
+        CGFloat centerX = MAX(scaledWidth / 2.0 + 4.0, leftEarWidth / 2.0 + 2.0);
+        self.pillView.center = CGPointMake(centerX, self.notchOffsetY + scaledHeight / 2.0);
+        [self.view bringSubviewToFront:self.pillView];
     } else {
+        if (self.showDailyDistance) {
+            self.pillView.bounds = CGRectMake(0.0, 0.0, 108.0, 46.0);
+            self.pillView.layer.cornerRadius = 18.0;
+            self.speedLabel.frame = CGRectMake(6.0, 4.0, 96.0, 22.0);
+            self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightHeavy];
+            self.distanceLabel.frame = CGRectMake(6.0, 25.0, 96.0, 16.0);
+            self.distanceLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.0 weight:UIFontWeightBold];
+            self.distanceLabel.hidden = NO;
+        } else {
+            self.pillView.bounds = CGRectMake(0.0, 0.0, 100.0, 34.0);
+            self.pillView.layer.cornerRadius = 17.0;
+            self.speedLabel.frame = CGRectMake(4.0, 0.0, 92.0, 34.0);
+            self.speedLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightHeavy];
+            self.distanceLabel.hidden = YES;
+        }
+
         self.pillView.center = CGPointMake(oldOrigin.x + CGRectGetWidth(self.pillView.bounds) / 2.0,
                                            oldOrigin.y + CGRectGetHeight(self.pillView.bounds) / 2.0);
     }
@@ -373,7 +397,7 @@ static NSString *TodayDateString(void) {
     self.colorBySpeed = PrefBool(CFSTR("colorBySpeed"), YES);
     self.notchOverlayMode = PrefBool(CFSTR("notchOverlayMode"), NO);
     BOOL offsetYExists = NO;
-    double offsetY = PrefDouble(CFSTR("notchOffsetY"), 6.0, &offsetYExists);
+    double offsetY = PrefDouble(CFSTR("notchOffsetY"), 12.0, &offsetYExists);
     self.notchOffsetY = MAX(0.0, MIN(45.0, offsetY));
     self.panGesture.enabled = !self.notchOverlayMode;
     self.autoHideWhenStopped = PrefBool(CFSTR("autoHideWhenStopped"), YES);

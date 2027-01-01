@@ -7,7 +7,7 @@ Tweak hiển thị tốc độ di chuyển bằng GPS (`km/h` / `mph`) trực ti
 - **Trang Cài đặt (Settings > GPSSpeedHUD)**:
   - Bật / tắt hiển thị tốc độ (áp dụng ngay không cần Respring).
   - Chọn đơn vị `km/h` hoặc `mph`.
-  - Chế độ **Cố định phủ lên tai thỏ**: hiển thị cố định tại vị trí tai thỏ dưới dạng lớp phủ độc lập (`UIWindowLevelAlert + 500`), không hook status bar nên không xung đột với các tweak tai thỏ / Dynamic Island khác, kèm thanh trượt chỉnh độ cao (`0 – 45`).
+  - Chế độ **Phủ lên tai thỏ bên trái**: tự động thu gọn kích thước & font chữ cho khớp vùng đồng hồ bên trái tai thỏ của iPhone XR dưới dạng lớp phủ độc lập (`UIWindowLevelAlert + 500`), không xung đột với các tweak tai thỏ khác.
   - Bật / tắt **báo tốc độ theo màu** (`< 30 km/h`: Xanh lá, `30 – 60 km/h`: Vàng, `> 60 km/h`: Đỏ).
   - Thanh trượt tùy chỉnh **kích thước HUD** (`0.75x – 1.80x`).
   - Bật / tắt **tự ẩn HUD khi dừng xe** (vẫn chạy ngầm GPS để tự hiện lại khi di chuyển).
