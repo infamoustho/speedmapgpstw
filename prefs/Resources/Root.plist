@@ -92,6 +92,46 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>Vị trí phủ lên tai thỏ</string>
+			<key>footerText</key>
+			<string>Hiển thị cố định ở giữa tai thỏ dưới dạng lớp phủ độc lập (windowLevel cao), không can thiệp hay xung đột với các tweak tai thỏ/Dynamic Island khác. Thanh trượt chỉnh độ cao từ mép trên (0 – 45).</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.user.gpsspeedhud</string>
+			<key>key</key>
+			<string>notchOverlayMode</string>
+			<key>label</key>
+			<string>Cố định phủ lên tai thỏ</string>
+			<key>PostNotification</key>
+			<string>com.user.gpsspeedhud/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>6.0</real>
+			<key>defaults</key>
+			<string>com.user.gpsspeedhud</string>
+			<key>key</key>
+			<string>notchOffsetY</string>
+			<key>max</key>
+			<real>45.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>showValue</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.user.gpsspeedhud/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Giao diện &amp; Màu sắc</string>
 			<key>footerText</key>
 			<string>Dưới 30 km/h: Xanh lá | 30 – 60 km/h: Vàng | Trên 60 km/h: Đỏ. Kéo thanh trượt để chỉnh kích thước HUD (0.75x – 1.80x).</string>

@@ -136,10 +136,13 @@ static NSString *TodayDateString(void) {
 @property (nonatomic, assign) BOOL useMPH;
 @property (nonatomic, assign) BOOL showDailyDistance;
 @property (nonatomic, assign) BOOL colorBySpeed;
+@property (nonatomic, assign) BOOL notchOverlayMode;
+@property (nonatomic, assign) double notchOffsetY;
 @property (nonatomic, assign) BOOL autoHideWhenStopped;
 @property (nonatomic, assign) BOOL isAutoHidden;
 @property (nonatomic, assign) NSTimeInterval stoppedSinceTimestamp;
 @property (nonatomic, assign) double hudScale;
+@property (nonatomic, strong) UIPanGestureRecognizer *panGesture;
 @property (nonatomic, assign) BOOL autoPauseOnLock;
 @property (nonatomic, assign) BOOL notchTapEnabled;
 @property (nonatomic, assign) NSInteger notchCorner; // 0: Left, 1: Right, 2: Both
@@ -188,8 +191,8 @@ static NSString *TodayDateString(void) {
     [self.pillView.contentView addSubview:self.distanceLabel];
     [self.view addSubview:self.pillView];
 
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-    [self.pillView addGestureRecognizer:pan];
+    self.panGesture = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+    [self.pillView addGestureRecognizer:self.panGesture];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     [self.pillView addGestureRecognizer:tap];
@@ -326,6 +329,13 @@ static NSString *TodayDateString(void) {
     }
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.notchOverlayMode) {
+        [self updatePillLayout];
+    }
+}
+
 - (void)updatePillLayout {
     self.pillView.transform = CGAffineTransformIdentity;
 
@@ -343,8 +353,14 @@ static NSString *TodayDateString(void) {
         self.distanceLabel.hidden = YES;
     }
 
-    self.pillView.center = CGPointMake(oldOrigin.x + CGRectGetWidth(self.pillView.bounds) / 2.0,
-                                       oldOrigin.y + CGRectGetHeight(self.pillView.bounds) / 2.0);
+    if (self.notchOverlayMode) {
+        CGFloat screenWidth = CGRectGetWidth(self.view.bounds);
+        CGFloat scaledHeight = CGRectGetHeight(self.pillView.bounds) * self.hudScale;
+        self.pillView.center = CGPointMake(screenWidth / 2.0, self.notchOffsetY + scaledHeight / 2.0);
+    } else {
+        self.pillView.center = CGPointMake(oldOrigin.x + CGRectGetWidth(self.pillView.bounds) / 2.0,
+                                           oldOrigin.y + CGRectGetHeight(self.pillView.bounds) / 2.0);
+    }
     self.pillView.transform = CGAffineTransformMakeScale(self.hudScale, self.hudScale);
 }
 
@@ -355,6 +371,11 @@ static NSString *TodayDateString(void) {
     self.useMPH = PrefBool(CFSTR("useMPH"), NO);
     self.showDailyDistance = PrefBool(CFSTR("showDailyDistance"), YES);
     self.colorBySpeed = PrefBool(CFSTR("colorBySpeed"), YES);
+    self.notchOverlayMode = PrefBool(CFSTR("notchOverlayMode"), NO);
+    BOOL offsetYExists = NO;
+    double offsetY = PrefDouble(CFSTR("notchOffsetY"), 6.0, &offsetYExists);
+    self.notchOffsetY = MAX(0.0, MIN(45.0, offsetY));
+    self.panGesture.enabled = !self.notchOverlayMode;
     self.autoHideWhenStopped = PrefBool(CFSTR("autoHideWhenStopped"), YES);
     if (!self.autoHideWhenStopped) {
         self.isAutoHidden = NO;
@@ -750,7 +771,7 @@ static UIWindowScene *FindActiveWindowScene(void) {
             speedWindow = [[GPSSpeedWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
         }
 
-        speedWindow.windowLevel = UIWindowLevelStatusBar + 100.0;
+        speedWindow.windowLevel = UIWindowLevelAlert + 500.0;
         speedWindow.backgroundColor = [UIColor clearColor];
         speedWindow.rootViewController = [[GPSSpeedHUDController alloc] init];
         speedWindow.hidden = NO;
